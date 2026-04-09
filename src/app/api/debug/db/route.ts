@@ -4,6 +4,7 @@ import clientPromise from "@/lib/mongodb";
 export async function GET() {
     try {
         const client = await clientPromise;
+        if (!client) return NextResponse.json({ error: 'Missing or invalid MONGODB_URI' }, { status: 500 });
         const db = client.db();
         const collections = await db.listCollections().toArray();
         const names = collections.map(c => c.name);

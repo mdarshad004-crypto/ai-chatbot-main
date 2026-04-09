@@ -8,25 +8,40 @@ if (!process.env.MONGODB_URI) {
         // In production, we still want to alert if it's missing, but maybe not crash during build
         console.warn('MONGODB_URI is missing from environment variables');
     }
-    // Provide a promise that will reject if ever awaited, but doesn't crash on import
-    clientPromise = Promise.reject(new Error('Invalid/Missing environment variable: "MONGODB_URI"'));
+    // Provide a promise that resolves to null if missing/invalid so imports won't create
+    // an unhandled rejected promise during build-time module evaluation. Callers should
+    // check for a falsy client and handle gracefully.
+    clientPromise = Promise.resolve(null as any);
 } else {
-    const uri = process.env.MONGODB_URI;
-    const options = {};
+    // Normalise the env var (strip surrounding quotes and whitespace)
+    let uri = process.env.MONGODB_URI.trim();
+    if (uri.startsWith('"') && uri.endsWith('"')) {
+        uri = uri.slice(1, -1);
+    }
 
-    if (process.env.NODE_ENV === 'development') {
-        const globalWithMongo = global as typeof globalThis & {
-            _mongoClientPromise?: Promise<MongoClient>;
-        };
-
-        if (!globalWithMongo._mongoClientPromise) {
-            client = new MongoClient(uri, options);
-            globalWithMongo._mongoClientPromise = client.connect();
-        }
-        clientPromise = globalWithMongo._mongoClientPromise;
+    // Validate basic scheme to avoid MongoClient throwing synchronously during module eval
+    const isValidScheme = uri.startsWith('mongodb://') || uri.startsWith('mongodb+srv://');
+    if (!isValidScheme) {
+        console.warn('MONGODB_URI appears invalid or missing the mongodb scheme. Database features will not work.');
+        clientPromise = Promise.reject(new Error('Invalid/Missing environment variable: "MONGODB_URI"'));
     } else {
-        client = new MongoClient(uri, options);
-        clientPromise = client.connect();
+        const uriFinal = uri;
+    const options = {};
+    
+        if (process.env.NODE_ENV === 'development') {
+            const globalWithMongo = global as typeof globalThis & {
+                _mongoClientPromise?: Promise<MongoClient>;
+            };
+
+            if (!globalWithMongo._mongoClientPromise) {
+                client = new MongoClient(uriFinal, options);
+                globalWithMongo._mongoClientPromise = client.connect();
+            }
+            clientPromise = globalWithMongo._mongoClientPromise;
+        } else {
+            client = new MongoClient(uriFinal, options);
+            clientPromise = client.connect();
+        }
     }
 }
 

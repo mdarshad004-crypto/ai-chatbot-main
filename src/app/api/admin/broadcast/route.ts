@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import clientPromise from "@/lib/mongodb";
 import Notification from "@/models/Notification";
 import mongoose from "mongoose";
 
 export async function POST(req: Request) {
-    const session = await auth();
+    // Dynamically import auth to avoid executing NextAuth setup at module-eval time
+    // which can cause build-time failures when Next collects route data.
+    const authModule = await import("@/auth");
+    const session = authModule?.auth ? await authModule.auth() : null;
     const { searchParams } = new URL(req.url);
     const userId = session?.user?.id || searchParams.get("userId");
 
@@ -22,8 +24,9 @@ export async function POST(req: Request) {
     }
 
     try {
-        const client = await clientPromise;
-        const db = client.db();
+    const client = await clientPromise;
+    if (!client) return NextResponse.json({ error: 'Missing or invalid MONGODB_URI' }, { status: 500 });
+    const db = client.db();
 
         // Create one global notification instead of individual ones
         // This is more efficient since we don't have a 'users' collection yet
